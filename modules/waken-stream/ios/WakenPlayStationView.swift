@@ -50,6 +50,9 @@ class WakenPlayStationView: ExpoView, MLPlayStationSessionDelegate {
       height: Int32(videoHeight), fps: Int32(fps), bitrateKbps: Int32(bitrateKbps), hevc: hevc)
     s.delegate = self
     s.muted = muted
+    // Over the Internet (Sony's servers) when the app gives both; the host is then not used.
+    s.psnToken = link["psnToken"] as? String
+    s.duid = link["duid"] as? String
     s.displayLayer.frame = bounds
     layer.addSublayer(s.displayLayer)
     session = s

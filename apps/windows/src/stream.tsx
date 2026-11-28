@@ -62,6 +62,8 @@ export function PlayStationView({ link, settings, muted, onStateChange, onStats 
       psRegistKey={link.registKey}
       psRpKey={link.rpKey}
       psAccountId={link.accountId ?? ''}
+      psDuid={link.psnToken ? (link.duid ?? '') : ''}
+      psPsnToken={link.psnToken ?? ''}
       psPs5={link.ps5}
       onStateChange={(e) => onStateChange(playStationState(e.nativeEvent))}
       onStats={(e) => onStats(e.nativeEvent)}

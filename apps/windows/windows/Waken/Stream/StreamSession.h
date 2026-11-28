@@ -19,7 +19,10 @@ struct LaunchInfo {
   bool hevc = true, remote = true;
   /// A linked PS5 or PS4 instead of a computer (chiaki, PlayStationSession.cpp): its address and its link's keys.
   std::string psHost, psRegistKey, psRpKey, psAccountId;
+  /// Over the Internet through Sony's servers: the console's id on the PSN account (hex) and a fresh PSN token.
+  std::string psDuid, psPsnToken;
   bool psPs5 = true;
+  bool PlayStationRemote() const { return !psDuid.empty() && !psPsnToken.empty(); }
   bool PlayStation() const { return !psHost.empty(); }
 };
 

@@ -43,6 +43,9 @@ export interface NativeProps extends ViewProps {
   psRegistKey?: string;
   psRpKey?: string;
   psAccountId?: string;
+  /** Both set: over the Internet through Sony's servers (the console's id on the PSN account, a fresh PSN token). */
+  psDuid?: string;
+  psPsnToken?: string;
   psPs5?: boolean;
   onStateChange?: CodegenTypes.DirectEventHandler<StateEvent>;
   onStats?: CodegenTypes.DirectEventHandler<StatsEvent>;

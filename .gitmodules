@@ -10,3 +10,9 @@
 [submodule "vendor/mbedtls"]
 	path = modules/waken-stream/ios/vendor/mbedtls
 	url = https://github.com/Mbed-TLS/mbedtls
+[submodule "modules/waken-stream/ios/vendor/json-c"]
+	path = modules/waken-stream/ios/vendor/json-c
+	url = https://github.com/json-c/json-c
+[submodule "modules/waken-stream/ios/vendor/miniupnp"]
+	path = modules/waken-stream/ios/vendor/miniupnp
+	url = https://github.com/miniupnp/miniupnp

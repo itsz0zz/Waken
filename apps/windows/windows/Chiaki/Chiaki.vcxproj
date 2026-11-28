@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  libchiaki (PlayStation Remote Play, chiaki-ng, AGPLv3), the same sources as the iPhone and Mac pods: chiaki's core
-  for the home network (the Internet part through Sony is stubbed in ios\Chiaki\remote_stubs.c), its nanopb messages
-  (generated once in ios\Chiaki\generated), jerasure and gf-complete for error correction, mbedtls for the crypto.
-  Each group compiles into its own folder: chiaki and mbedtls both have a base64.c and an ecdh.c.
+  libchiaki (PlayStation Remote Play, chiaki-ng, AGPLv3), the same sources as the iPhone and Mac pods
+  (ios\Chiaki\sources.sh): chiaki's core and its Remote Play over the Internet (holepunch through Sony's servers),
+  with curl (chiaki's own submodule, TLS through Schannel, configured by its config-win32.h and the defines below),
+  json-c and miniupnpc (submodules in ios\vendor), libevent's few calls on poll() (ios\Chiaki\event_shim.c), its
+  nanopb messages (generated once in ios\Chiaki\generated), jerasure and gf-complete for error correction, mbedtls
+  for the crypto. Each group compiles into its own folder: several have a base64.c, a debug.c, an http.c.
 -->
 <Project DefaultTargets="Build" ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
@@ -42,6 +44,11 @@
     <Glue>$(StreamDir)Chiaki\</Glue>
     <ChiakiDir>$(StreamDir)vendor\chiaki-ng\</ChiakiDir>
     <MbedDir>$(StreamDir)vendor\mbedtls\</MbedDir>
+    <CurlDir>$(ChiakiDir)third-party\curl\</CurlDir>
+    <JsonDir>$(StreamDir)vendor\json-c\</JsonDir>
+    <UpnpDir>$(StreamDir)vendor\miniupnp\miniupnpc\</UpnpDir>
+    <!-- curl as Sony's servers need it: HTTPS and secure WebSockets, Schannel, the threaded resolver. -->
+    <CurlDefines>USE_SCHANNEL;USE_WINDOWS_SSPI;USE_IPV6;HTTP_ONLY;CURL_DISABLE_DICT;CURL_DISABLE_FILE;CURL_DISABLE_FTP;CURL_DISABLE_GOPHER;CURL_DISABLE_IMAP;CURL_DISABLE_LDAP;CURL_DISABLE_LDAPS;CURL_DISABLE_MQTT;CURL_DISABLE_POP3;CURL_DISABLE_RTSP;CURL_DISABLE_SMB;CURL_DISABLE_SMTP;CURL_DISABLE_TELNET;CURL_DISABLE_TFTP;CURL_DISABLE_IPFS;CURL_DISABLE_ALTSVC;CURL_DISABLE_HSTS;CURL_DISABLE_NETRC;CURL_DISABLE_NTLM;CURL_DISABLE_KERBEROS_AUTH;CURL_DISABLE_NEGOTIATE_AUTH;CURL_DISABLE_AWS;CURL_DISABLE_LIBCURL_OPTION;CURL_DISABLE_PROGRESS_METER</CurlDefines>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Label="Configuration">
@@ -69,8 +76,9 @@
       <SDLCheck>false</SDLCheck>
       <TreatWarningAsError>false</TreatWarningAsError>
       <DisableSpecificWarnings>4244;4267;4996;4100;4127;4018;4146;4334;4232;4005;4090;4200;4245;4389;4701;4703;5105</DisableSpecificWarnings>
-      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;CHIAKI_LIB_ENABLE_MBEDTLS=1;PB_C99_STATIC_ASSERT=1;CHIAKI_VERSION_MAJOR=1;CHIAKI_VERSION_MINOR=10;CHIAKI_VERSION_PATCH=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(Glue)include;$(Glue)generated;$(ChiakiDir)lib\include;$(ChiakiDir)lib\src;$(ChiakiDir)third-party\nanopb;$(ChiakiDir)third-party\jerasure\include;$(ChiakiDir)third-party\gf-complete\include;$(MbedDir)include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;CHIAKI_LIB_ENABLE_MBEDTLS=1;PB_C99_STATIC_ASSERT=1;CHIAKI_VERSION_MAJOR=1;CHIAKI_VERSION_MINOR=10;CHIAKI_VERSION_PATCH=1;BUILDING_LIBCURL;CURL_STATICLIB;MINIUPNP_STATICLIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- $(Glue)net: json-c's json_config.h (and its config.h), found from json-c's own headers. -->
+      <AdditionalIncludeDirectories>$(Glue)include;$(Glue)generated;$(Glue)net;$(ChiakiDir)lib\include;$(ChiakiDir)lib\src;$(ChiakiDir)third-party\nanopb;$(ChiakiDir)third-party\jerasure\include;$(ChiakiDir)third-party\gf-complete\include;$(MbedDir)include;$(CurlDir)include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
@@ -95,16 +103,16 @@
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)patch-vla.ps1&quot; -Source &quot;%(VlaSource.FullPath)&quot; -OutDir &quot;$(IntDir)vla&quot;" />
   </Target>
   <ItemGroup>
-    <ClCompile Include="$(ChiakiDir)lib\src\*.c" Exclude="$(ChiakiDir)lib\src\aia.c;$(ChiakiDir)lib\src\aia_openssl.c;$(ChiakiDir)lib\src\ffmpegdecoder.c;$(ChiakiDir)lib\src\pidecoder.c;$(ChiakiDir)lib\src\opusdecoder.c;$(ChiakiDir)lib\src\opusencoder.c;@(VlaSource)">
+    <ClCompile Include="$(ChiakiDir)lib\src\*.c" Exclude="$(ChiakiDir)lib\src\aia_openssl.c;$(ChiakiDir)lib\src\ffmpegdecoder.c;$(ChiakiDir)lib\src\pidecoder.c;$(ChiakiDir)lib\src\opusdecoder.c;$(ChiakiDir)lib\src\opusencoder.c;@(VlaSource)">
       <ObjectFileName>$(IntDir)chiaki\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="@(VlaSource->'$(IntDir)vla\%(Filename)%(Extension)')">
       <ObjectFileName>$(IntDir)chiaki\</ObjectFileName>
     </ClCompile>
-    <ClCompile Include="$(ChiakiDir)lib\src\remote\rudpsendbuffer.c">
+    <ClCompile Include="$(ChiakiDir)lib\src\remote\holepunch.c;$(ChiakiDir)lib\src\remote\rudp.c;$(ChiakiDir)lib\src\remote\rudpsendbuffer.c">
       <ObjectFileName>$(IntDir)chiaki\</ObjectFileName>
     </ClCompile>
-    <ClCompile Include="$(Glue)remote_stubs.c;$(Glue)generated\takion.pb.c">
+    <ClCompile Include="$(Glue)event_shim.c;$(Glue)psn_connect.c;$(Glue)generated\takion.pb.c">
       <ObjectFileName>$(IntDir)glue\</ObjectFileName>
     </ClCompile>
     <ClCompile Include="$(ChiakiDir)third-party\nanopb\pb_common.c;$(ChiakiDir)third-party\nanopb\pb_encode.c;$(ChiakiDir)third-party\nanopb\pb_decode.c">
@@ -118,6 +126,33 @@
     </ClCompile>
     <ClCompile Include="$(MbedDir)library\*.c">
       <ObjectFileName>$(IntDir)mbedtls\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="$(CurlDir)lib\*.c">
+      <ObjectFileName>$(IntDir)curl\</ObjectFileName>
+      <PreprocessorDefinitions>$(CurlDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(CurlDir)lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(CurlDir)lib\vauth\*.c">
+      <ObjectFileName>$(IntDir)curl-vauth\</ObjectFileName>
+      <PreprocessorDefinitions>$(CurlDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(CurlDir)lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(CurlDir)lib\vtls\*.c">
+      <ObjectFileName>$(IntDir)curl-vtls\</ObjectFileName>
+      <PreprocessorDefinitions>$(CurlDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(CurlDir)lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(CurlDir)lib\vquic\*.c">
+      <ObjectFileName>$(IntDir)curl-vquic\</ObjectFileName>
+      <PreprocessorDefinitions>$(CurlDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(CurlDir)lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(JsonDir)arraylist.c;$(JsonDir)debug.c;$(JsonDir)json_c_version.c;$(JsonDir)json_object.c;$(JsonDir)json_patch.c;$(JsonDir)json_pointer.c;$(JsonDir)json_tokener.c;$(JsonDir)json_util.c;$(JsonDir)json_visit.c;$(JsonDir)linkhash.c;$(JsonDir)printbuf.c;$(JsonDir)random_seed.c;$(JsonDir)strerror_override.c">
+      <ObjectFileName>$(IntDir)json-c\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="$(UpnpDir)src\addr_is_reserved.c;$(UpnpDir)src\connecthostport.c;$(UpnpDir)src\igd_desc_parse.c;$(UpnpDir)src\minisoap.c;$(UpnpDir)src\minissdpc.c;$(UpnpDir)src\miniupnpc.c;$(UpnpDir)src\miniwget.c;$(UpnpDir)src\minixml.c;$(UpnpDir)src\portlistingparse.c;$(UpnpDir)src\receivedata.c;$(UpnpDir)src\upnpcommands.c;$(UpnpDir)src\upnpdev.c;$(UpnpDir)src\upnperrors.c;$(UpnpDir)src\upnpreplyparse.c">
+      <ObjectFileName>$(IntDir)miniupnpc\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(UpnpDir)include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

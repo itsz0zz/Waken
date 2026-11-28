@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { GamepadOptions } from './gamepads';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
-import { type Device, type Game, type StreamSettings } from '@waken/core';
+import { type Device, type Game, type PsnAccount, type StreamSettings } from '@waken/core';
 import { onPlatformSet, platform } from './platform';
 import { qualities } from './quality';
 
@@ -27,8 +27,11 @@ export interface Settings {
   moonlightUrl: string;
   /** Absent in a configuration saved before it: defaultGamepadOptions then. */
   gamepads?: GamepadOptions;
-  /** The PlayStation Network account consoles are linked with (its id only, never the password). */
-  psn?: { accountId: string };
+  /**
+   * The PlayStation Network account consoles are linked with: its id, and Sony's tokens for Remote Play over the
+   * Internet (never the password). Signed in before Waken kept the tokens: the id only.
+   */
+  psn?: PsnAccount;
   /** The stream's reserve of frames that adapts to the network (the HUD's "Fluidité"). Absent: on. */
   smoothing?: boolean;
   /** game: the keyboard's physical keys. text: the characters it writes (the HUD's "Saisie"). Absent: game. */

@@ -12,12 +12,15 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <mutex>
 #include <thread>
 
 #include <chiaki/common.h>
 #include <chiaki/controller.h>
 #include <chiaki/log.h>
 #include <chiaki/session.h>
+#include <chiaki/remote/holepunch.h>
+#include <waken_psn.h>
 
 #include "Gamepads.h"
 #include "StreamLog.h"
@@ -33,6 +36,11 @@ struct PlayStationConnection {
   std::thread input;
   std::weak_ptr<StreamSession> owner;
   bool hevc = false;
+  // Over the Internet: owned by session once chiaki_session_init took it. Who frees the session is decided under
+  // lock: the connection thread while it punches through Sony's servers, StopPlayStation otherwise.
+  ChiakiHolepunchSession holepunch = nullptr;
+  std::mutex lock;
+  bool punching = false, started = false, stopped = false;
 };
 
 namespace {
@@ -209,9 +217,10 @@ void StreamSession::ConnectPlayStation() {
           static_cast<int>(profile.max_fps)) != 0)
     return Emit("error", "Décodeur vidéo indisponible.");
 
+  const bool remote = m_launch.PlayStationRemote();
   ChiakiConnectInfo info{};
   info.ps5 = m_launch.psPs5;
-  info.host = m_launch.psHost.c_str();
+  info.host = remote ? "" : m_launch.psHost.c_str();
   memcpy(info.regist_key, registKey.data(), registKey.size()); // the rest stays zero, as chiaki wants
   memcpy(info.morning, rpKey.data(), sizeof(info.morning));
   info.video_profile = profile;
@@ -237,9 +246,20 @@ void StreamSession::ConnectPlayStation() {
       }
     }
     if (account.size() == CHIAKI_PSN_ACCOUNT_ID_SIZE) memcpy(info.psn_account_id, account.data(), CHIAKI_PSN_ACCOUNT_ID_SIZE);
+    else if (remote) return Emit("error", "Compte PlayStation Network manquant : reconnecte-le dans Waken.");
+  }
+  if (remote) {
+    // chiaki-ng's order (gui/src/streamsession.cpp): the holepunch session, the chiaki session holding it, the hole
+    // punched through Sony's servers (waken_psn_connect, which also wakes the console), then the stream.
+    connection->holepunch = chiaki_holepunch_session_init(m_launch.psPsnToken.c_str(), &connection->log);
+    if (!connection->holepunch) return Emit("error", "Connexion par Internet impossible.");
+    info.holepunch_session = connection->holepunch;
   }
 
-  if (chiaki_session_init(&connection->session, &info, &connection->log) != CHIAKI_ERR_SUCCESS) return Emit("error", "Session PlayStation impossible.");
+  if (chiaki_session_init(&connection->session, &info, &connection->log) != CHIAKI_ERR_SUCCESS) {
+    connection->holepunch = nullptr; // chiaki_session_init frees it when it fails
+    return Emit("error", "Session PlayStation impossible.");
+  }
   connection->initialized = true;
   void *user = connection.get();
   chiaki_session_set_event_cb(&connection->session, Event, user);
@@ -249,13 +269,38 @@ void StreamSession::ConnectPlayStation() {
   sink.header_cb = AudioHeader;
   sink.frame_cb = AudioFrame;
   chiaki_session_set_audio_sink(&connection->session, &sink);
-  Log("[playstation] connexion à " + m_launch.psHost + ", " + std::to_string(profile.width) + "x" + std::to_string(profile.height) + " " +
-      (connection->hevc ? "HEVC" : "H.264"));
+  Log("[playstation] connexion à " + (remote ? std::string("la console par Internet (serveurs de Sony)") : m_launch.psHost) + ", " +
+      std::to_string(profile.width) + "x" + std::to_string(profile.height) + " " + (connection->hevc ? "HEVC" : "H.264"));
   Emit("connecting", "PlayStation");
-  if (chiaki_session_start(&connection->session) != CHIAKI_ERR_SUCCESS) {
-    chiaki_session_fini(&connection->session);
+  const auto release = [&connection] {
+    chiaki_session_fini(&connection->session); // frees the holepunch session too
+    connection->holepunch = nullptr;
     connection->initialized = false;
-    return Emit("error", "Connexion à la console impossible.");
+  };
+  if (remote) {
+    {
+      std::lock_guard<std::mutex> guard(connection->lock);
+      if (connection->stopped) return release();
+      connection->punching = true;
+    }
+    const ChiakiErrorCode err = waken_psn_connect(connection->holepunch, m_launch.psDuid.c_str(), m_launch.psPs5, &connection->log);
+    std::lock_guard<std::mutex> guard(connection->lock);
+    connection->punching = false;
+    if (connection->stopped) return release();
+    if (err != CHIAKI_ERR_SUCCESS) {
+      release();
+      Log(std::string("[playstation] Internet : ") + chiaki_error_string(err));
+      return Emit("error", waken_psn_error_message(err));
+    }
+  }
+  {
+    std::lock_guard<std::mutex> guard(connection->lock);
+    if (connection->stopped) return release();
+    if (chiaki_session_start(&connection->session) != CHIAKI_ERR_SUCCESS) {
+      release();
+      return Emit("error", "Connexion à la console impossible.");
+    }
+    connection->started = true;
   }
   connection->running = true;
   connection->input = std::thread(InputLoop, connection.get());
@@ -267,12 +312,24 @@ void StreamSession::StopPlayStation() {
   // chiaki joins its threads: on a thread of our own, never on one of chiaki's.
   std::thread([connection, self = shared_from_this()] {
     if (connection) {
+      bool punching = false;
+      {
+        std::lock_guard<std::mutex> guard(connection->lock);
+        connection->stopped = true;
+        punching = connection->punching;
+        // waken_psn_connect returns early; the connection thread then frees the session.
+        if (punching && connection->holepunch) chiaki_holepunch_main_thread_cancel(connection->holepunch, false);
+      }
       connection->running = false;
       if (connection->input.joinable()) connection->input.join();
-      if (connection->initialized) {
-        chiaki_session_stop(&connection->session);
-        chiaki_session_join(&connection->session);
+      std::lock_guard<std::mutex> guard(connection->lock);
+      if (!punching && connection->initialized) {
+        if (connection->started) {
+          chiaki_session_stop(&connection->session);
+          chiaki_session_join(&connection->session);
+        }
         chiaki_session_fini(&connection->session);
+        connection->holepunch = nullptr;
         connection->initialized = false;
       }
     }

@@ -54,6 +54,8 @@ export function WakeScreen({
   const [attempt, setAttempt] = useState(0);
   // The machine answered: the stream connects underneath. live: its first picture is there, it covers this screen.
   const [streaming, setStreaming] = useState(false);
+  // A PlayStation away from its network: reached (and woken) through Sony's servers by the stream itself.
+  const [remote, setRemote] = useState(false);
   const [live, setLive] = useState(false);
   useEffect(() => onLiveChange?.(live), [live]);
   const abort = useRef(new AbortController());
@@ -101,10 +103,15 @@ export function WakeScreen({
 
     const run = async () => {
       if (device.kind === 'playstation') {
-        // Linked in Waken (chiaki): woken here on this network, then streamed in Waken.
+        // Linked in Waken (chiaki): woken here on this network, or through Sony's servers away from it, then
+        // streamed in Waken.
         if (device.playstation && platform().playstation) {
-          await wakeConsole(device, (state) => console.log(`[playstation] ${device.name} : ${state}`), ctrl.signal);
-          if (only) return nav.back();
+          const how = await wakeConsole(device, (state) => console.log(`[playstation] ${device.name} : ${state}`), ctrl.signal);
+          if (ctrl.signal.aborted) return;
+          setRemote(how === 'remote');
+          if (only && how === 'local') return nav.back();
+          // Away from its network, Sony's servers wake it only to stream (chiaki's holepunch session).
+          if (only) throw new Error(`${device.name} n’est pas sur ce réseau : d’ici, elle se réveille en lançant le stream (Jouer).`);
           if (platform().PlayStationView) return setStreaming(true);
           throw new Error('Cette app ne sait pas encore diffuser une PlayStation : la console est allumée.');
         }
@@ -150,6 +157,7 @@ export function WakeScreen({
   const stream = streaming && device.kind === 'playstation' ? (
     <PlayStationStreamScreen
       deviceId={device.id}
+      remote={remote}
       onLive={setLive}
       onFail={(message) => {
         setStreaming(false);

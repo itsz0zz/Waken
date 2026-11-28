@@ -13,6 +13,8 @@
 #include <chiaki/controller.h>
 #include <chiaki/log.h>
 #include <chiaki/session.h>
+#include <chiaki/remote/holepunch.h>
+#include <waken_psn.h>
 
 #import "MLGamepads.h"
 #import "WakenAnnexB.h"
@@ -76,6 +78,10 @@ static void Event(ChiakiEvent *event, void *user) {
   ChiakiSession _session;
   BOOL _initialized;
   atomic_bool _stopped;
+  // Over the Internet: owned by _session once chiaki_session_init took it. _punching while waken_psn_connect runs,
+  // _started once chiaki_session_start did; both read and written on the main thread.
+  ChiakiHolepunchSession _holepunch;
+  BOOL _punching, _started;
   BOOL _hevc;
   // Parameter sets of the current stream, and its format.
   NSData *_vps, *_sps, *_pps;
@@ -133,10 +139,13 @@ static void Event(ChiakiEvent *event, void *user) {
   if (!Ready()) return [self report:@"error" message:@"Le protocole PlayStation n'a pas démarré."];
   if (_registKey.length == 0 || _registKey.length > CHIAKI_SESSION_AUTH_SIZE || _rpKey.length != 0x10)
     return [self report:@"error" message:@"Liaison incomplète : relie la console à nouveau."];
+  BOOL remote = self.psnToken.length > 0 && self.duid.length > 0;
+  if (remote && _account.length != CHIAKI_PSN_ACCOUNT_ID_SIZE)
+    return [self report:@"error" message:@"Compte PlayStation Network manquant : reconnecte-le dans Waken."];
 
   ChiakiConnectInfo info = {0};
   info.ps5 = _ps5;
-  info.host = _host.UTF8String;
+  info.host = remote ? "" : _host.UTF8String;
   memcpy(info.regist_key, _registKey.bytes, _registKey.length); // the rest stays zero, as chiaki wants
   memcpy(info.morning, _rpKey.bytes, sizeof(info.morning));
   info.video_profile = _profile;
@@ -146,8 +155,18 @@ static void Event(ChiakiEvent *event, void *user) {
   info.packet_loss_max = 0.05;
   info.enable_idr_on_fec_failure = true;
   if (_account.length == CHIAKI_PSN_ACCOUNT_ID_SIZE) memcpy(info.psn_account_id, _account.bytes, CHIAKI_PSN_ACCOUNT_ID_SIZE);
+  if (remote) {
+    // chiaki-ng's order (gui/src/streamsession.cpp): the holepunch session, the chiaki session holding it, the hole
+    // punched through Sony's servers (waken_psn_connect, which also wakes the console), then the stream.
+    _holepunch = chiaki_holepunch_session_init(self.psnToken.UTF8String, &_log);
+    if (!_holepunch) return [self report:@"error" message:@"Connexion par Internet impossible."];
+    info.holepunch_session = _holepunch;
+  }
 
-  if (chiaki_session_init(&_session, &info, &_log) != CHIAKI_ERR_SUCCESS) return [self report:@"error" message:@"Session PlayStation impossible."];
+  if (chiaki_session_init(&_session, &info, &_log) != CHIAKI_ERR_SUCCESS) {
+    _holepunch = NULL; // chiaki_session_init frees it when it fails
+    return [self report:@"error" message:@"Session PlayStation impossible."];
+  }
   _initialized = YES;
   void *user = (__bridge void *)self;
   chiaki_session_set_event_cb(&_session, Event, user);
@@ -155,13 +174,45 @@ static void Event(ChiakiEvent *event, void *user) {
   ChiakiAudioSink sink = {.user = user, .header_cb = AudioHeader, .frame_cb = AudioFrame};
   chiaki_session_set_audio_sink(&_session, &sink);
   [self report:@"connecting" message:nil];
+  if (!remote) return [self startStream];
+
+  NSString *duid = [self.duid copy];
+  BOOL ps5 = _ps5;
+  ChiakiHolepunchSession holepunch = _holepunch;
+  _punching = YES;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    ChiakiErrorCode err = waken_psn_connect(holepunch, duid.UTF8String, ps5, &self->_log);
+    dispatch_async(dispatch_get_main_queue(), ^{
+      self->_punching = NO;
+      if (atomic_load(&self->_stopped)) return [self teardown]; // stopped while punching: the session is ours to free
+      if (err != CHIAKI_ERR_SUCCESS) {
+        [self teardown];
+        return [self report:@"error" message:[NSString stringWithUTF8String:waken_psn_error_message(err)]];
+      }
+      [self startStream];
+    });
+  });
+}
+
+- (void)startStream {
   if (chiaki_session_start(&_session) != CHIAKI_ERR_SUCCESS) {
-    chiaki_session_fini(&_session);
-    _initialized = NO;
+    [self teardown];
     return [self report:@"error" message:@"Connexion à la console impossible."];
   }
+  _started = YES;
   __weak MLPlayStationSession *weak = self;
   _inputTimer = [NSTimer scheduledTimerWithTimeInterval:kInputEvery repeats:YES block:^(NSTimer *timer) { [weak sendInput]; }];
+}
+
+/// A session initialized but not started (or failed to start): chiaki_session_fini also frees the holepunch session.
+- (void)teardown {
+  if (!_initialized) return;
+  _initialized = NO;
+  MLPlayStationSession *session = self;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    chiaki_session_fini(&session->_session);
+    session->_holepunch = NULL;
+  });
 }
 
 - (void)stop {
@@ -171,7 +222,11 @@ static void Event(ChiakiEvent *event, void *user) {
   [MLGamepads rumbleAllLow:0 high:0];
   [_audio stop];
   if (!_initialized) return;
+  // Still punching through Sony's servers: waken_psn_connect returns early, and its end frees the session.
+  if (_punching) return chiaki_holepunch_main_thread_cancel(_holepunch, false);
+  if (!_started) return [self teardown];
   _initialized = NO;
+  _started = NO;
   // chiaki joins its threads: never on the main thread, nor on one of its own.
   MLPlayStationSession *session = self;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{

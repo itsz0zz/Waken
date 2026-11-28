@@ -73,6 +73,9 @@
                                                    hevc:_hevc];
   _session.delegate = self;
   _session.muted = _muted;
+  // Over the Internet (Sony's servers) when the app gives both; the host is then not used.
+  _session.psnToken = [_link[@"psnToken"] isKindOfClass:NSString.class] ? _link[@"psnToken"] : nil;
+  _session.duid = [_link[@"duid"] isKindOfClass:NSString.class] ? _link[@"duid"] : nil;
   _session.displayLayer.frame = self.bounds;
   [self.layer addSublayer:_session.displayLayer];
   [_session start];

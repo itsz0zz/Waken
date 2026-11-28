@@ -1,5 +1,6 @@
 import { platform } from './platform';
-import type { Device, PlayStationLink } from '@waken/core';
+import { psnAccessToken, psnConsoles, type Device, type PlayStationLink, type PsnConsole } from '@waken/core';
+import { useWaken } from './store';
 
 /** A console answering on this network. */
 export interface FoundConsole {
@@ -67,17 +68,53 @@ export function consoleDevice(host: string, link: Omit<PlayStationLink, 'host'>)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Wakes a linked console from rest mode and waits until it says it is on (up to a minute and a half: a PS5
- * takes about twenty seconds). On this network: from outside, Sony's servers will do it (later).
+ * A PSN access token for Remote Play over the Internet, renewed and kept when it is about to end. null: no account,
+ * or one signed in before Waken kept Sony's tokens (sign in again).
  */
-export async function wakeConsole(device: Device, onState?: (state: FoundConsole['state'] | 'absent') => void, signal?: AbortSignal) {
+export async function freshPsnToken(): Promise<string | null> {
+  const account = useWaken.getState().settings.psn;
+  if (!account) return null;
+  const fresh = await psnAccessToken(account);
+  if (!fresh) return null;
+  if (fresh.renewed) useWaken.getState().updateSettings({ psn: { ...account, ...fresh.renewed } });
+  return fresh.token;
+}
+
+/** The PS5s of the PSN account (Sony's list). Throws when Sony refuses; null without tokens. */
+export async function accountConsoles(): Promise<PsnConsole[] | null> {
+  const token = await freshPsnToken();
+  return token ? psnConsoles(token) : null;
+}
+
+/**
+ * Gives the linked consoles their id on the account: Sony's list names them as the console does (its nickname), the
+ * match chiaki-ng makes. Returns the devices that changed.
+ */
+export function withAccountIds(devices: Device[], consoles: PsnConsole[]): Device[] {
+  const changed: Device[] = [];
+  for (const device of devices) {
+    const link = device.playstation;
+    if (!link || !link.ps5) continue;
+    const match = consoles.find((c) => c.ps5 && c.name === link.nickname);
+    if (match && match.duid !== link.duid) changed.push({ ...device, playstation: { ...link, duid: match.duid } });
+  }
+  return changed;
+}
+
+/**
+ * Wakes a linked console and says how to reach it. On its network: woken here, then waited for until it says it is
+ * on (up to a minute and a half: a PS5 takes about twenty seconds), 'local'. Away from it, for a console with its id
+ * on the account: 'remote', Sony's servers wake it when the stream starts.
+ */
+export async function wakeConsole(device: Device, onState?: (state: FoundConsole['state'] | 'absent') => void, signal?: AbortSignal): Promise<'local' | 'remote'> {
   const api = platform().playstation;
   const link = device.playstation;
   if (!api || !link) throw new Error('Cette app ne sait pas encore réveiller une PlayStation.');
   const state = async () => (await api.discover(1.5)).find((c) => c.host === link.host || (link.mac && c.id.toLowerCase().endsWith(link.mac.toLowerCase())));
   let found = await state();
   onState?.(found?.state ?? 'absent');
-  if (found?.state === 'ready') return;
+  if (found?.state === 'ready') return 'local';
+  if (!found && link.duid) return 'remote';
   await api.wake(link.host, link.registKey, link.ps5);
   const until = Date.now() + 90_000;
   while (Date.now() < until) {
@@ -85,9 +122,13 @@ export async function wakeConsole(device: Device, onState?: (state: FoundConsole
     await sleep(2000);
     found = await state();
     onState?.(found?.state ?? 'absent');
-    if (found?.state === 'ready') return;
+    if (found?.state === 'ready') return 'local';
   }
-  throw new Error(`${device.name} ne répond pas : elle doit être en mode repos (pas éteinte), sur ce réseau.`);
+  throw new Error(
+    link.duid
+      ? `${device.name} ne répond pas : elle doit être en mode repos (pas éteinte).`
+      : `${device.name} ne répond pas : elle doit être en mode repos (pas éteinte), sur ce réseau. Pour la joindre d’ailleurs, ouvre-la dans PlayStation, Consoles de ton compte.`,
+  );
 }
 
 /** The native view's state as the shared screens know it. A console asking its sign-in code ends the stream for now. */

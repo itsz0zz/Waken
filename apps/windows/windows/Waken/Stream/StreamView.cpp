@@ -54,6 +54,8 @@ struct StreamViewProps : winrt::implements<StreamViewProps, IComponentProps> {
       psRegistKey = from->psRegistKey;
       psRpKey = from->psRpKey;
       psAccountId = from->psAccountId;
+      psDuid = from->psDuid;
+      psPsnToken = from->psPsnToken;
       psPs5 = from->psPs5;
     }
   }
@@ -106,6 +108,11 @@ struct StreamViewProps : winrt::implements<StreamViewProps, IComponentProps> {
   std::string psRpKey;
   REACT_FIELD(psAccountId)
   std::string psAccountId;
+  // Both set: over the Internet through Sony's servers (the console's id on the account, a fresh PSN token).
+  REACT_FIELD(psDuid)
+  std::string psDuid;
+  REACT_FIELD(psPsnToken)
+  std::string psPsnToken;
   REACT_FIELD(psPs5)
   bool psPs5{true};
   REACT_FIELD(onStateChange)
@@ -224,6 +231,8 @@ struct StreamView : winrt::implements<StreamView, winrt::Windows::Foundation::II
     launch.psRegistKey = props->psRegistKey;
     launch.psRpKey = props->psRpKey;
     launch.psAccountId = props->psAccountId;
+    launch.psDuid = props->psDuid;
+    launch.psPsnToken = props->psPsnToken;
     launch.psPs5 = props->psPs5;
     launch.address = props->address;
     launch.appVersion = props->appVersion.empty() ? "7.1.431.-1" : props->appVersion;

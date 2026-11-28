@@ -80,6 +80,8 @@ export interface PlayStationLink {
   rpKeyType: number;
   mac: string;
   nickname: string;
+  /** Its id on the PSN account (hex), when Sony lists it: Remote Play over the Internet, without its address. */
+  duid?: string;
 }
 
 export interface Game {

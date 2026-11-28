@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Text, View } from 'react-native';
-import { Check, Gamepad2, Search, UserRound } from 'lucide-react-native';
-import { PSN_LOGIN_URL, psnAccountFromCode, psnCodeFrom } from '@waken/core';
+import { Check, Gamepad2, Globe, RefreshCw, Search, UserRound } from 'lucide-react-native';
+import { PSN_LOGIN_URL, PSN_PS4_MAIN_DUID, psnAccountFromCode, psnCodeFrom, type PsnConsole } from '@waken/core';
 import { Card, colors, Display, Field, IconBubble, PillButton, type } from '@waken/ui';
 import { useNav } from '../nav';
 import { platform } from '../platform';
-import { consoleDevice, type FoundConsole } from '../playstation';
+import { accountConsoles, consoleDevice, withAccountIds, type FoundConsole } from '../playstation';
 import { useWaken } from '../store';
 import { BackHeader } from './parts';
 import { Screen } from './Screen';
@@ -14,7 +14,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * Linking a PS5 or PS4, once: the PlayStation Network account (signed in on Sony's own page), the console on this
- * network, then the 8-digit code it shows in Settings, System, Remote Play, Link device.
+ * network, then the 8-digit code it shows in Settings, System, Remote Play, Link device. The account's consoles
+ * (Sony's list) show under the account: a linked one is then played from anywhere, through Sony's servers.
  */
 export function PlayStationAddScreen() {
   const nav = useNav();
@@ -22,6 +23,8 @@ export function PlayStationAddScreen() {
   const account = useWaken((s) => s.settings.psn);
   const update = useWaken((s) => s.updateSettings);
   const upsert = useWaken((s) => s.upsertDevice);
+  const devices = useWaken((s) => s.devices);
+  const remoteReady = !!account?.refreshToken;
 
   const [pasted, setPasted] = useState('');
   const [signingIn, setSigningIn] = useState(false);
@@ -33,6 +36,27 @@ export function PlayStationAddScreen() {
   const [pin, setPin] = useState('');
   const [linking, setLinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ofAccount, setOfAccount] = useState<PsnConsole[] | null>(null);
+  const [listing, setListing] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+
+  const list = async () => {
+    setListing(true);
+    setListError(null);
+    try {
+      const found = (await accountConsoles()) ?? [];
+      setOfAccount(found);
+      // A console linked here and named the same on the account: playable from anywhere from now on.
+      for (const changed of withAccountIds(useWaken.getState().devices, found)) upsert(changed);
+    } catch (e) {
+      setListError(message(e));
+    } finally {
+      setListing(false);
+    }
+  };
+  useEffect(() => {
+    if (remoteReady && api) void list();
+  }, [remoteReady]);
 
   if (!api) {
     return (
@@ -51,8 +75,7 @@ export function PlayStationAddScreen() {
     setSigningIn(true);
     setError(null);
     try {
-      const { accountId } = await psnAccountFromCode(code);
-      update({ psn: { accountId } });
+      update({ psn: await psnAccountFromCode(code) });
       setPasted('');
     } catch (e) {
       setError(message(e));
@@ -82,7 +105,8 @@ export function PlayStationAddScreen() {
     setError(null);
     try {
       const linked = await api.register(target.host, target.ps5, account.accountId, pin);
-      upsert(consoleDevice(target.host, linked));
+      const device = consoleDevice(target.host, linked);
+      upsert(withAccountIds([device], ofAccount ?? [])[0] ?? device);
       nav.machines();
     } catch (e) {
       setError(message(e));
@@ -117,6 +141,65 @@ export function PlayStationAddScreen() {
           </>
         )}
       </Card>
+
+      {account ? (
+        <Card lifted style={{ marginTop: 16, gap: 12 }}>
+          <Step icon={Globe} title="Consoles de ton compte" done={false} />
+          {remoteReady ? (
+            <>
+              <Text style={[type.caption, { color: colors.ink2 }]}>
+                Celles que Sony connaît pour la lecture à distance. Une console liée ici une fois, sur son réseau, se réveille et se
+                joue ensuite de partout, sans adresse.
+              </Text>
+              <PillButton label="Actualiser" icon={RefreshCw} size="sm" variant="white" loading={listing} disabled={listing} onPress={() => void list()} />
+              {ofAccount?.map((c) => {
+                const linked = devices.find((d) => d.playstation?.duid === c.duid);
+                const status = !c.remotePlay
+                  ? 'lecture à distance désactivée sur la console'
+                  : linked
+                    ? 'liée : jouable de partout'
+                    : 'à lier une fois sur son réseau (étapes 2 et 3)';
+                return (
+                  <View key={c.duid} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <IconBubble icon={linked && c.remotePlay ? Check : Gamepad2} color={linked && c.remotePlay ? colors.online : colors.violet} />
+                    <Text style={[type.caption, { flex: 1, color: colors.ink }]}>
+                      {c.name} · {c.ps5 ? 'PS5' : 'PS4'} · {status}
+                    </Text>
+                  </View>
+                );
+              })}
+              {ofAccount && ofAccount.length === 0 ? <Text style={[type.caption, { color: colors.ink2 }]}>Sony ne connaît aucune PS5 sur ce compte.</Text> : null}
+              {devices
+                .filter((d) => d.playstation && !d.playstation.ps5)
+                .map((d) => {
+                  const on = d.playstation!.duid === PSN_PS4_MAIN_DUID;
+                  return (
+                    <View key={d.id} style={{ gap: 8 }}>
+                      <Text style={[type.caption, { color: colors.ink2 }]}>
+                        {d.name} (PS4) : Sony ne liste pas les PS4, il joint celle définie comme console principale du compte.
+                      </Text>
+                      <PillButton
+                        label={on ? 'Jouable de partout' : 'C’est ma PS4 principale'}
+                        icon={on ? Check : Globe}
+                        size="sm"
+                        variant={on ? 'ink' : 'white'}
+                        onPress={() => upsert({ ...d, playstation: { ...d.playstation!, duid: on ? undefined : PSN_PS4_MAIN_DUID } })}
+                      />
+                    </View>
+                  );
+                })}
+              {listError ? <Text style={[type.caption, { color: colors.danger }]}>{listError}</Text> : null}
+            </>
+          ) : (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Text style={[type.caption, { flex: 1, color: colors.ink2 }]}>
+                Reconnecte ton compte pour voir ses consoles et jouer hors de chez toi.
+              </Text>
+              <PillButton label="Reconnecter" size="sm" variant="white" onPress={() => update({ psn: undefined })} />
+            </View>
+          )}
+        </Card>
+      ) : null}
 
       <Card lifted style={{ marginTop: 16, gap: 12, opacity: account ? 1 : 0.5 }}>
         <Step n={2} icon={Search} title="La console" done={!!chosen} />
@@ -174,12 +257,12 @@ export function PlayStationAddScreen() {
   );
 }
 
-function Step({ n, icon, title, done }: { n: number; icon: typeof Search; title: string; done: boolean }) {
+function Step({ n, icon, title, done }: { n?: number; icon: typeof Search; title: string; done: boolean }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <IconBubble icon={done ? Check : icon} color={done ? colors.online : colors.violet} />
       <Text style={[type.label, { color: colors.ink }]}>
-        {n}. {title}
+        {n ? `${n}. ${title}` : title}
       </Text>
     </View>
   );

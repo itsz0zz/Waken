@@ -103,8 +103,9 @@
       </AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
-      <!-- ws2_32 and winmm: moonlight-common-c (Moonlight project). The stream view's own libraries are in its sources. -->
-      <AdditionalDependencies>shell32.lib;user32.lib;windowsapp.lib;ws2_32.lib;winmm.lib;bcrypt.lib;iphlpapi.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <!-- ws2_32 and winmm: moonlight-common-c (Moonlight project). crypt32 and secur32: curl's Schannel (libchiaki,
+           Remote Play over the Internet). The stream view's own libraries are in its sources. -->
+      <AdditionalDependencies>shell32.lib;user32.lib;windowsapp.lib;ws2_32.lib;winmm.lib;bcrypt.lib;iphlpapi.lib;advapi32.lib;crypt32.lib;secur32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>

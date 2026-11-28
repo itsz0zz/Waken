@@ -78,7 +78,8 @@ export interface StreamViewProps {
 
 /** A PS5 / PS4 stream: the link, the chosen quality (1080p at most, 60 frames), the PSN account id. */
 export interface PlayStationViewProps {
-  link: PlayStationLink & { accountId?: string };
+  /** psnToken with link.duid: over the Internet through Sony's servers, link.host is then not used. */
+  link: PlayStationLink & { accountId?: string; psnToken?: string };
   settings: StreamSettings;
   muted?: boolean;
   onStateChange: (s: StreamState) => void;

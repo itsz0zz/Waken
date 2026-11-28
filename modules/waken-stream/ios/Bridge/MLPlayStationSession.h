@@ -17,6 +17,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (atomic) BOOL muted;
 /// Buttons from the keyboard (chiaki's CHIAKI_CONTROLLER_BUTTON_ bits), added to the controllers'.
 @property (atomic) uint32_t keyboardButtons;
+/// Remote Play over the Internet: a fresh PSN access token and the console's id on the account (hex), set before
+/// start. With both, the console is woken and reached through Sony's servers, its address is not used.
+@property (nonatomic, copy, nullable) NSString *psnToken;
+@property (nonatomic, copy, nullable) NSString *duid;
 
 /// registKey: the link's key (hex text); rpKey: hex, 16 bytes; accountId: the PSN account id in base64.
 - (instancetype)initWithHost:(NSString *)host
