@@ -31,10 +31,13 @@
 #define STDC_HEADERS 1
 
 #ifdef _WIN32
+/* json-c tests WIN32 (io.h for read, open, close; Windows' own random seed), which MSVC leaves out: only _WIN32. */
+#ifndef WIN32
+#define WIN32 1
+#endif
 #define HAVE_DECL__FINITE 1
 #define HAVE_DECL__ISNAN 1
-#define HAVE_STRCASECMP 1 /* json-c maps it to _stricmp for MSVC */
-#define HAVE_STRNCASECMP 1
+/* No HAVE_STRNCASECMP: without it json-c maps strncasecmp to MSVC's _strnicmp. */
 #else
 #define HAVE_DLFCN_H 1
 #define HAVE_STRINGS_H 1
@@ -72,6 +75,12 @@
 #define SIZEOF_LONG_LONG 8
 #if defined(_WIN32)
 #define SIZEOF_LONG 4
+/* json-c's own SSIZE_T on Windows: the size of a pointer. */
+#ifdef _WIN64
+#define SIZEOF_SSIZE_T 8
+#else
+#define SIZEOF_SSIZE_T 4
+#endif
 #else
 #define SIZEOF_LONG 8
 #define SIZEOF_SSIZE_T 8
