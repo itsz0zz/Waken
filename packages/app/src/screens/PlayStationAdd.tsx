@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Text, View } from 'react-native';
-import { Check, Gamepad2, Globe, RefreshCw, Search, UserRound } from 'lucide-react-native';
+import { Check, Gamepad2, Globe, Plus, RefreshCw, Search, UserRound } from 'lucide-react-native';
 import { PSN_LOGIN_URL, PSN_PS4_MAIN_DUID, psnAccountFromCode, psnCodeFrom, type PsnConsole } from '@waken/core';
 import { Card, colors, Display, Field, IconBubble, PillButton, type } from '@waken/ui';
 import { useNav } from '../nav';
 import { platform } from '../platform';
-import { accountConsoles, consoleDevice, withAccountIds, type FoundConsole } from '../playstation';
+import { accountConsoleDevice, accountConsoles, consoleDevice, withAccountIds, type FoundConsole } from '../playstation';
 import { useWaken } from '../store';
 import { BackHeader } from './parts';
 import { Screen } from './Screen';
@@ -105,8 +105,11 @@ export function PlayStationAddScreen() {
     setError(null);
     try {
       const linked = await api.register(target.host, target.ps5, account.accountId, pin);
-      const device = consoleDevice(target.host, linked);
-      upsert(withAccountIds([device], ofAccount ?? [])[0] ?? device);
+      const fresh = consoleDevice(target.host, linked);
+      const device = withAccountIds([fresh], ofAccount ?? [])[0] ?? fresh;
+      // Added from the account before: the same console, now with its address and keys (woken on its network too).
+      const added = devices.find((d) => d.playstation?.duid && d.playstation.duid === device.playstation?.duid);
+      upsert(added ? { ...device, id: added.id } : device);
       nav.machines();
     } catch (e) {
       setError(message(e));
@@ -148,8 +151,8 @@ export function PlayStationAddScreen() {
           {remoteReady ? (
             <>
               <Text style={[type.caption, { color: colors.ink2 }]}>
-                Celles que Sony connaît pour la lecture à distance. Une console liée ici une fois, sur son réseau, se réveille et se
-                joue ensuite de partout, sans adresse.
+                Celles que Sony connaît pour la lecture à distance. Ajoute la tienne : elle se réveille et se joue de partout, par
+                Internet, sans être sur son réseau ni taper de code.
               </Text>
               <PillButton label="Actualiser" icon={RefreshCw} size="sm" variant="white" loading={listing} disabled={listing} onPress={() => void list()} />
               {ofAccount?.map((c) => {
@@ -157,14 +160,26 @@ export function PlayStationAddScreen() {
                 const status = !c.remotePlay
                   ? 'lecture à distance désactivée sur la console'
                   : linked
-                    ? 'liée : jouable de partout'
-                    : 'à lier une fois sur son réseau (étapes 2 et 3)';
+                    ? 'ajoutée : jouable de partout'
+                    : 'pas encore ajoutée';
                 return (
                   <View key={c.duid} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                     <IconBubble icon={linked && c.remotePlay ? Check : Gamepad2} color={linked && c.remotePlay ? colors.online : colors.violet} />
                     <Text style={[type.caption, { flex: 1, color: colors.ink }]}>
                       {c.name} · {c.ps5 ? 'PS5' : 'PS4'} · {status}
                     </Text>
+                    {c.remotePlay && !linked ? (
+                      <PillButton
+                        label="Ajouter"
+                        icon={Plus}
+                        size="sm"
+                        variant="ink"
+                        onPress={() => {
+                          upsert(accountConsoleDevice(c));
+                          nav.machines();
+                        }}
+                      />
+                    ) : null}
                   </View>
                 );
               })}
@@ -203,7 +218,7 @@ export function PlayStationAddScreen() {
 
       <Card lifted style={{ marginTop: 16, gap: 12, opacity: account ? 1 : 0.5 }}>
         <Step n={2} icon={Search} title="La console" done={!!chosen} />
-        <Text style={[type.caption, { color: colors.ink2 }]}>Allumée ou en mode repos, sur le même réseau que cet appareil.</Text>
+        <Text style={[type.caption, { color: colors.ink2 }]}>Ou, quand tu es chez elle : allumée ou en mode repos, sur le même réseau que cet appareil. Liée ainsi, elle se réveille aussi sans passer par Sony.</Text>
         <PillButton label="Chercher" icon={Search} size="sm" variant="white" loading={searching} disabled={!account || searching} onPress={() => void search()} />
         {searching ? <ActivityIndicator color={colors.ink} /> : null}
         {consoles?.map((c) => {

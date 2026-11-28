@@ -196,10 +196,13 @@ void StreamSession::ConnectPlayStation() {
   EnsureComHere();
   static const bool ready = chiaki_lib_init() == CHIAKI_ERR_SUCCESS;
   if (!ready) return Emit("error", "Le protocole PlayStation n'a pas démarré.");
+  // Over the Internet the keys may be absent: chiaki links the console through PSN as it connects (no code), and
+  // uses the keys that link gives.
+  const bool remote = m_launch.PlayStationRemote();
   auto registKey = m_launch.psRegistKey;
   auto rpKey = FromHex(m_launch.psRpKey);
-  if (registKey.empty() || registKey.size() > CHIAKI_SESSION_AUTH_SIZE || rpKey.size() != 0x10)
-    return Emit("error", "Liaison incomplète : relie la console à nouveau.");
+  const bool keys = !registKey.empty() && registKey.size() <= CHIAKI_SESSION_AUTH_SIZE && rpKey.size() == 0x10;
+  if (!keys && !remote) return Emit("error", "Liaison incomplète : relie la console à nouveau.");
 
   auto connection = std::shared_ptr<PlayStationConnection>(new PlayStationConnection());
   connection->owner = weak_from_this();
@@ -217,12 +220,13 @@ void StreamSession::ConnectPlayStation() {
           static_cast<int>(profile.max_fps)) != 0)
     return Emit("error", "Décodeur vidéo indisponible.");
 
-  const bool remote = m_launch.PlayStationRemote();
   ChiakiConnectInfo info{};
   info.ps5 = m_launch.psPs5;
   info.host = remote ? "" : m_launch.psHost.c_str();
-  memcpy(info.regist_key, registKey.data(), registKey.size()); // the rest stays zero, as chiaki wants
-  memcpy(info.morning, rpKey.data(), sizeof(info.morning));
+  if (keys) {
+    memcpy(info.regist_key, registKey.data(), registKey.size()); // the rest stays zero, as chiaki wants
+    memcpy(info.morning, rpKey.data(), sizeof(info.morning));
+  }
   info.video_profile = profile;
   info.video_profile_auto_downgrade = true;
   info.enable_keyboard = false;

@@ -23,7 +23,7 @@ struct LaunchInfo {
   std::string psDuid, psPsnToken;
   bool psPs5 = true;
   bool PlayStationRemote() const { return !psDuid.empty() && !psPsnToken.empty(); }
-  bool PlayStation() const { return !psHost.empty(); }
+  bool PlayStation() const { return !psHost.empty() || !psDuid.empty(); }
 };
 
 /// chiaki's session, opaque here (PlayStationSession.cpp).

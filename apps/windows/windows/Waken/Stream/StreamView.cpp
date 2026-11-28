@@ -224,8 +224,10 @@ struct StreamView : winrt::implements<StreamView, winrt::Windows::Foundation::II
       m_textInput = props->textInput;
     }
     if (!props || m_session || m_pending || props->videoWidth <= 0 || props->videoHeight <= 0) return;
-    const bool playstation = !props->psHost.empty();
-    if (playstation ? props->psRegistKey.empty() || props->psRpKey.empty() : props->address.empty() || props->rtspSessionUrl.empty()) return;
+    // A console added from the PSN account has no address nor keys: Remote Play over the Internet only.
+    const bool psRemote = !props->psDuid.empty() && !props->psPsnToken.empty();
+    const bool playstation = !props->psHost.empty() || psRemote;
+    if (playstation ? !psRemote && (props->psRegistKey.empty() || props->psRpKey.empty()) : props->address.empty() || props->rtspSessionUrl.empty()) return;
     LaunchInfo launch;
     launch.psHost = props->psHost;
     launch.psRegistKey = props->psRegistKey;

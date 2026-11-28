@@ -137,17 +137,21 @@ static void Event(ChiakiEvent *event, void *user) {
 
 - (void)start {
   if (!Ready()) return [self report:@"error" message:@"Le protocole PlayStation n'a pas démarré."];
-  if (_registKey.length == 0 || _registKey.length > CHIAKI_SESSION_AUTH_SIZE || _rpKey.length != 0x10)
-    return [self report:@"error" message:@"Liaison incomplète : relie la console à nouveau."];
   BOOL remote = self.psnToken.length > 0 && self.duid.length > 0;
+  // Over the Internet the keys may be absent: chiaki links the console through PSN as it connects (no code), and
+  // uses the keys that link gives.
+  BOOL keys = _registKey.length > 0 && _registKey.length <= CHIAKI_SESSION_AUTH_SIZE && _rpKey.length == 0x10;
+  if (!keys && !remote) return [self report:@"error" message:@"Liaison incomplète : relie la console à nouveau."];
   if (remote && _account.length != CHIAKI_PSN_ACCOUNT_ID_SIZE)
     return [self report:@"error" message:@"Compte PlayStation Network manquant : reconnecte-le dans Waken."];
 
   ChiakiConnectInfo info = {0};
   info.ps5 = _ps5;
   info.host = remote ? "" : _host.UTF8String;
-  memcpy(info.regist_key, _registKey.bytes, _registKey.length); // the rest stays zero, as chiaki wants
-  memcpy(info.morning, _rpKey.bytes, sizeof(info.morning));
+  if (keys) {
+    memcpy(info.regist_key, _registKey.bytes, _registKey.length); // the rest stays zero, as chiaki wants
+    memcpy(info.morning, _rpKey.bytes, sizeof(info.morning));
+  }
   info.video_profile = _profile;
   info.video_profile_auto_downgrade = true;
   info.enable_keyboard = false;

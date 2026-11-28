@@ -65,6 +65,21 @@ export function consoleDevice(host: string, link: Omit<PlayStationLink, 'host'>)
   };
 }
 
+/**
+ * A console of the PSN account, added without being on its network: no address nor keys, played over the Internet
+ * only. chiaki links it through PSN each time it connects (no code), the way chiaki-ng's remote play does.
+ */
+export function accountConsoleDevice(console: PsnConsole): Device {
+  return {
+    id: `ps-${console.duid}`,
+    name: console.name,
+    kind: 'playstation',
+    detail: console.ps5 ? 'PS5' : 'PS4',
+    wake: { type: 'playstation' },
+    playstation: { host: '', ps5: console.ps5, registKey: '', rpKey: '', rpKeyType: 0, mac: '', nickname: console.name, duid: console.duid },
+  };
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -110,6 +125,11 @@ export async function wakeConsole(device: Device, onState?: (state: FoundConsole
   const api = platform().playstation;
   const link = device.playstation;
   if (!api || !link) throw new Error('Cette app ne sait pas encore réveiller une PlayStation.');
+  // Added from the account, never linked on its network: only Sony's servers know how to reach and wake it.
+  if (!link.host || !link.registKey) {
+    if (link.duid) return 'remote';
+    throw new Error(`${device.name} n’est pas liée : ajoute-la depuis PlayStation, Consoles de ton compte.`);
+  }
   const state = async () => (await api.discover(1.5)).find((c) => c.host === link.host || (link.mac && c.id.toLowerCase().endsWith(link.mac.toLowerCase())));
   let found = await state();
   onState?.(found?.state ?? 'absent');
